@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bilderbuch der schönen Schweiz</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+    .info-box {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 1000;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 10px 14px;
+      border-radius: 6px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+      font-size: 13px;
+      line-height: 1.45;
+      max-width: 360px;
+      color: #222;
+    }
+    /* Stil für das aufblitzende Hover-/Touch-Vorschaubild */
+    .leaflet-tooltip.gipfel-tooltip {
+      background: #ffffff;
+      border: 2px solid #d90429;
+      border-radius: 6px;
+      padding: 6px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+      text-align: center;
+      cursor: pointer;
+    }
+    .gipfel-tooltip img {
+      display: block;
+      width: 300px;
+      max-width: 60vw;
+      height: auto;
+      border-radius: 3px;
+      margin-bottom: 5px;
+    }
+    .gipfel-tooltip .titel {
+      font-weight: 600;
+      font-size: 13px;
+      color: #111;
+    }
+    .gipfel-tooltip .hinweis {
+      font-size: 11px;
+      color: #555;
+      margin-top: 2px;
+    }
+    /* Grossansicht (Lightbox) für Tablet, Handy und Desktop */
+    #lightbox {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(0, 0, 0, 0.92);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 12px;
+    }
+    #lb-close {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      font-size: 20px;
+      padding: 8px 14px;
+      border: 0;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #111111;
+      cursor: pointer;
+    }
+    #lb-img {
+      max-width: 100%;
+      max-height: 82vh;
+      object-fit: contain;
+      border-radius: 6px;
+    }
+    #lb-caption {
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      text-align: center;
+    }
+    #lb-raw {
+      color: #ffffff;
+      font-size: 14px;
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+
+<div class="info-box">
+  Mit dem Cursor über einen roten Punkt fahren, um das Bild aufblitzen zu lassen; ein Klick auf den Punkt öffnet die Grossansicht. Auf Tablet/Handy den Punkt antip-pen, für die Grossansicht erneut auf den Punkt tippen. Verdeckt das Bild den Punkt: kurz das Bild antippen, dann den Punkt erneut wählen.
+</div>
+
+<div id="map"></div>
+
+<div id="lightbox" role="dialog" aria-modal="true" aria-label="Grossansicht">
+  <button id="lb-close" type="button" aria-label="Schliessen">✕</button>
+  <img id="lb-img" alt="">
+  <div id="lb-caption"></div>
+  <a id="lb-raw" href="#" target="_blank" rel="noopener">Original in neuem Tab öffnen (für starkes Zoomen)</a>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // Karte auf die Zentral-/Hochalpen ausrichten
+  const map = L.map('map').setView([46.58, 8.32], 10);
+
+  // Originale Schweizer Landeskarte von geo.admin.ch
+  L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', {
+    attribution: '&copy; swisstopo / map.geo.admin.ch',
+    maxZoom: 18,
+    minZoom: 7
+  }).addTo(map);
+
+  // Orte / Gipfel mit Titel, Koordinaten (WGS84 Dezimalgrad) und Dateinamen
+  const gipfel = [
+    {
+      name: "Agassizhorn – Finsteraarhorn",
+      lat: 46.5446,
+      lng: 8.1132,
+      bild: "agassizhorn-finsteraarhorn.jpg"
+    },
+    {
+      name: "Nordflanke Scheuchzerhorn (Teil)",
+      lat: 46.5453,
+      lng: 8.1912,
+      bild: "scheuchzerhorn.jpg"
+    },
+    {
+      name: "Piz Giuv",
+      lat: 46.7069,
+      lng: 8.6939,
+      bild: "piz-giuv.jpg"
+    }
+  ];
+
+  const lb = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lb-img');
+  const lbCaption = document.getElementById('lb-caption');
+  const lbRaw = document.getElementById('lb-raw');
+
+  function openLightbox(p) {
+    lbImg.src = p.bild;
+    lbImg.alt = p.name;
+    lbCaption.textContent = p.name;
+    lbRaw.href = p.bild;
+    lb.style.display = 'flex';
+  }
+
+  function closeLightbox() {
+    lb.style.display = 'none';
+    lbImg.src = '';
+  }
+
+  document.getElementById('lb-close').addEventListener('click', closeLightbox);
+  lb.addEventListener('click', (e) => {
+    if (e.target === lb) closeLightbox();
+  });
+
+  gipfel.forEach(p => {
+    const marker = L.circleMarker([p.lat, p.lng], {
+      radius: 11,
+      fillColor: "#d90429",
+      color: "#ffffff",
+      weight: 2,
+      opacity: 1,
+      fillOpacity: 0.9
+    }).addTo(map);
+
+    const tooltipHtml = `
+      <img src="${p.bild}" alt="${p.name}">
+      <div class="titel">${p.name}</div>
+      <div class="hinweis">Tippen für Grossansicht</div>
+    `;
+
+    marker.bindTooltip(tooltipHtml, {
+      direction: 'top',
+      offset: [0, -12],
+      opacity: 1,
+      interactive: true,
+      className: 'gipfel-tooltip'
+    });
+
+    marker.on('tooltipopen', (e) => {
+      const el = e.tooltip.getElement();
+      if (!el) return;
+      el.onclick = (ev) => {
+        ev.stopPropagation();
+        marker.closeTooltip();
+        openLightbox(p);
+      };
+    });
+
+    marker.on('click', () => {
+      if (marker.isTooltipOpen()) {
+        marker.closeTooltip();
+        openLightbox(p);
+      } else {
+        openLightbox(p);
+      }
+    });
+  });
+</script>
+
+</body>
+</html>
