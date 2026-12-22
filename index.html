@@ -27,10 +27,10 @@
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
       font-size: 13px;
       line-height: 1.45;
-      max-width: 360px;
+      max-width: 340px;
       color: #222;
     }
-    /* Stil für das aufblitzende Hover-/Touch-Vorschaubild */
+    /* Reines Hover-Tooltip für Desktop (auf Touch deaktiviert) */
     .leaflet-tooltip.gipfel-tooltip {
       background: #ffffff;
       border: 2px solid #d90429;
@@ -38,12 +38,12 @@
       padding: 6px;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
       text-align: center;
-      cursor: pointer;
+      pointer-events: none;
     }
     .gipfel-tooltip img {
       display: block;
-      width: 300px;
-      max-width: 60vw;
+      width: 280px;
+      max-width: 55vw;
       height: auto;
       border-radius: 3px;
       margin-bottom: 5px;
@@ -53,18 +53,70 @@
       font-size: 13px;
       color: #111;
     }
-    .gipfel-tooltip .hinweis {
-      font-size: 11px;
-      color: #555;
-      margin-top: 2px;
+    /* Ruhige Vorschaukarte unten (verdeckt den Punkt nicht) */
+    #preview-bar {
+      display: none;
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      z-index: 1500;
+      background: rgba(255, 255, 255, 0.98);
+      border: 2px solid #d90429;
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+      align-items: center;
+      gap: 12px;
     }
-    /* Grossansicht (Lightbox) für Tablet, Handy und Desktop */
+    #preview-bar img {
+      width: 96px;
+      height: 68px;
+      object-fit: cover;
+      border-radius: 6px;
+      flex: 0 0 auto;
+    }
+    #preview-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    #preview-title {
+      font-weight: 700;
+      font-size: 15px;
+      color: #111;
+      margin-bottom: 6px;
+    }
+    #preview-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn-primary {
+      background: #d90429;
+      color: #fff;
+      border: 0;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      background: #eee;
+      color: #111;
+      border: 0;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    /* Grossansicht (Lightbox) */
     #lightbox {
       display: none;
       position: fixed;
       inset: 0;
       z-index: 2000;
-      background: rgba(0, 0, 0, 0.92);
+      background: rgba(0, 0, 0, 0.94);
       flex-direction: column;
       align-items: center;
       justify-content: center;
@@ -105,10 +157,21 @@
 <body>
 
 <div class="info-box">
-  Mit dem Cursor über einen roten Punkt fahren, um das Bild aufblitzen zu lassen; ein Klick auf den Punkt öffnet die Grossansicht. Auf Tablet/Handy den Punkt antip-pen, für die Grossansicht erneut auf den Punkt tippen. Verdeckt das Bild den Punkt: kurz das Bild antippen, dann den Punkt erneut wählen.
+  Am Computer mit dem Zeiger über einen roten Punkt fahren. Auf Tablet oder Handy einen roten Punkt antippen – unten erscheint die Vorschau mit Knopf für die Grossansicht.
 </div>
 
 <div id="map"></div>
+
+<div id="preview-bar" role="region" aria-label="Bildvorschau">
+  <img id="prev-img" alt="">
+  <div id="preview-meta">
+    <div id="preview-title"></div>
+    <div id="preview-actions">
+      <button id="prev-open" class="btn-primary" type="button">Grossansicht öffnen</button>
+      <button id="prev-close" class="btn-secondary" type="button">Schliessen</button>
+    </div>
+  </div>
+</div>
 
 <div id="lightbox" role="dialog" aria-modal="true" aria-label="Grossansicht">
   <button id="lb-close" type="button" aria-label="Schliessen">✕</button>
@@ -119,17 +182,16 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-  // Karte auf die Zentral-/Hochalpen ausrichten
+  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
   const map = L.map('map').setView([46.58, 8.32], 10);
 
-  // Originale Schweizer Landeskarte von geo.admin.ch
   L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', {
     attribution: '&copy; swisstopo / map.geo.admin.ch',
     maxZoom: 18,
     minZoom: 7
   }).addTo(map);
 
-  // Orte / Gipfel mit Titel, Koordinaten (WGS84 Dezimalgrad) und Dateinamen
   const gipfel = [
     {
       name: "Agassizhorn – Finsteraarhorn",
@@ -151,12 +213,35 @@
     }
   ];
 
+  const previewBar = document.getElementById('preview-bar');
+  const prevImg = document.getElementById('prev-img');
+  const prevTitle = document.getElementById('preview-title');
+  const prevOpen = document.getElementById('prev-open');
+  const prevClose = document.getElementById('prev-close');
+
   const lb = document.getElementById('lightbox');
   const lbImg = document.getElementById('lb-img');
   const lbCaption = document.getElementById('lb-caption');
   const lbRaw = document.getElementById('lb-raw');
 
+  let activeGipfel = null;
+
+  function showPreview(p) {
+    activeGipfel = p;
+    prevImg.src = p.bild;
+    prevImg.alt = p.name;
+    prevTitle.textContent = p.name;
+    previewBar.style.display = 'flex';
+  }
+
+  function hidePreview() {
+    previewBar.style.display = 'none';
+    activeGipfel = null;
+  }
+
   function openLightbox(p) {
+    if (!p) return;
+    hidePreview();
     lbImg.src = p.bild;
     lbImg.alt = p.name;
     lbCaption.textContent = p.name;
@@ -169,6 +254,8 @@
     lbImg.src = '';
   }
 
+  prevOpen.addEventListener('click', () => openLightbox(activeGipfel));
+  prevClose.addEventListener('click', hidePreview);
   document.getElementById('lb-close').addEventListener('click', closeLightbox);
   lb.addEventListener('click', (e) => {
     if (e.target === lb) closeLightbox();
@@ -176,46 +263,40 @@
 
   gipfel.forEach(p => {
     const marker = L.circleMarker([p.lat, p.lng], {
-      radius: 11,
+      radius: 14,
       fillColor: "#d90429",
       color: "#ffffff",
-      weight: 2,
+      weight: 2.5,
       opacity: 1,
-      fillOpacity: 0.9
+      fillOpacity: 0.92
     }).addTo(map);
 
-    const tooltipHtml = `
-      <img src="${p.bild}" alt="${p.name}">
-      <div class="titel">${p.name}</div>
-      <div class="hinweis">Tippen für Grossansicht</div>
-    `;
+    if (!isTouchDevice) {
+      const tooltipHtml = `
+        <img src="${p.bild}" alt="${p.name}">
+        <div class="titel">${p.name}</div>
+      `;
+      marker.bindTooltip(tooltipHtml, {
+        direction: 'top',
+        offset: [0, -14],
+        opacity: 1,
+        interactive: false,
+        className: 'gipfel-tooltip'
+      });
+    }
 
-    marker.bindTooltip(tooltipHtml, {
-      direction: 'top',
-      offset: [0, -12],
-      opacity: 1,
-      interactive: true,
-      className: 'gipfel-tooltip'
-    });
-
-    marker.on('tooltipopen', (e) => {
-      const el = e.tooltip.getElement();
-      if (!el) return;
-      el.onclick = (ev) => {
-        ev.stopPropagation();
-        marker.closeTooltip();
-        openLightbox(p);
-      };
-    });
-
-    marker.on('click', () => {
-      if (marker.isTooltipOpen()) {
-        marker.closeTooltip();
-        openLightbox(p);
+    marker.on('click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      if (isTouchDevice) {
+        showPreview(p);
       } else {
         openLightbox(p);
       }
     });
+  });
+
+  map.on('click', () => {
+    if (isTouchDevice) hidePreview();
   });
 </script>
 
